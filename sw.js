@@ -1,4 +1,4 @@
-const CACHE = 'prob-theory-v2';
+const CACHE = 'prob-theory-v3';
 const CORE = [
   './',
   './index.html',
