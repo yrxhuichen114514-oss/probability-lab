@@ -1,0 +1,22 @@
+{
+  "name": "概率论刷题室",
+  "short_name": "概率论",
+  "description": "概率论专业课分章学习、七套模拟卷与拍照批改",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4efe4",
+  "theme_color": "#f4efe4",
+  "icons": [
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "开始刷题", "short_name": "刷题", "url": "./#/bank" },
+    { "name": "拍照批改", "short_name": "批改", "url": "./#/photo" },
+    { "name": "错题本", "short_name": "错题", "url": "./#/wrong" }
+  ]
+}
