@@ -666,12 +666,12 @@ function renderBank() {
 /* ================= 单题 / 练习 ================= */
 function startPractice(ids, title = '章节练习') {
   if (!ids.length) return toast('没有可练的题');
-  S.practice = { ids, idx: 0, title, submitted: {}, answers: {} };
+  S.practice = { ids, idx: 0, title, submitted: {}, answers: {}, revealed: {}, aiComment: {} };
   savePractice();
   location.hash = '#/practice';
 }
 function openQuestion(id) {
-  S.practice = { ids: [id], idx: 0, title: '单题练习', submitted: {}, answers: {} };
+  S.practice = { ids: [id], idx: 0, title: '单题练习', submitted: {}, answers: {}, revealed: {}, aiComment: {} };
   savePractice();
   location.hash = '#/practice';
 }
@@ -692,6 +692,8 @@ function renderPractice() {
   const total = p.ids.length;
   const qa = S.progress.answers[q.id] || {};
   const submitted = !!p.submitted[q.id] || (qa.value != null && p.ids.length === 1);
+  const revealed = !!p.revealed?.[q.id];
+  const aiComment = p.aiComment?.[q.id] || '';
   const value = p.answers[q.id] ?? qa.value ?? '';
   const correct = qa.correct;
   const typeName = { fill: '填空题', choice: '单选题', calc: '计算题', proof: '证明题' }[q.type];
@@ -707,15 +709,27 @@ function renderPractice() {
       return `<button class="option ${cls}" data-opt="${L}" ${submitted ? 'disabled' : ''}><span class="letter">${L}</span><span>${fmt(o)}</span></button>`;
     }).join('')}</div>`;
   } else if (q.type === 'fill') {
-    answerBlock = `<div class="answer-area"><input class="input" id="fill-input" placeholder="输入答案，如 1/2 或 0.5" value="${esc(value)}" ${submitted ? 'disabled' : ''} autocomplete="off"><button class="btn primary" id="submit-fill" ${submitted ? 'disabled' : ''}>提交</button></div>`;
+    if (submitted) answerBlock = '';
+    else if (revealed) answerBlock = `<div class="answer-locked">已显示标准答案：<strong class="mono">${esc(q.answer)}</strong></div>`;
+    else answerBlock = `<div class="answer-area"><input class="input" id="fill-input" placeholder="可直接输入；复杂公式建议拍照" value="${esc(value)}" autocomplete="off"><button class="btn primary" id="submit-fill">提交</button></div>
+      <div class="math-keys"><span>符号</span>${['√','π','∫','≤','≥','≠','±','∞','∑','^','/','(',')'].map((k) => `<button type="button" data-ins="${k}">${k}</button>`).join('')}</div>
+      <div class="answer-tools"><button class="btn sm" id="fill-photo-btn">${icon('camera', 14)} 写纸上，拍照批改</button><button class="btn sm" id="fill-reveal-btn">不会，直接看答案</button><span class="tiny muted">复杂公式不用敲，拍照即可</span></div>
+      <input type="file" id="fill-photo" accept="image/*" capture="environment" class="hide">
+      <div id="fill-photo-result"></div>`;
   } else {
     answerBlock = `<div class="mt16"><div class="small muted mb8">主观题建议先写在纸上，再对照参考答案自评。</div><textarea class="textarea" id="calc-note" placeholder="可在这里记下你的思路或关键步骤（不会自动判分）">${esc(p.answers[q.id] || '')}</textarea><button class="btn primary mt12" id="reveal-solution">查看参考答案</button></div>`;
   }
   const showSolution = q.type === 'calc' || q.type === 'proof';
   const feedback = submitted && (q.type === 'fill' || q.type === 'choice') ? `<div class="feedback ${correct ? 'ok' : 'bad'}">
       <h4>${correct ? `${icon('check', 15)} 答对了` : `${icon('x', 15)} 答错了`}<span class="muted tiny" style="font-weight:400">标准答案：<span class="mono">${esc(q.answer)}</span></span></h4>
+      ${aiComment ? `<div class="ai-note">${icon('sparkles', 13)} AI 批改：${esc(aiComment)}</div>` : ''}
       <div class="exp">${fmt(q.explanation || (q.solution ? q.solution.split('\n')[0] : '暂无解析'))}</div>
-    </div>` : '';
+      ${q.type === 'fill' ? `<div class="row mt8 wrap"><button class="btn sm" id="fill-retry">再试一次</button></div>` : ''}
+    </div>` : (revealed && q.type === 'fill' ? `<div class="feedback">
+      <h4>${icon('book', 15)} 标准答案：<span class="mono">${esc(q.answer)}</span></h4>
+      <div class="exp">${fmt(q.explanation || '')}</div>
+      <div class="row mt8 wrap"><button class="btn sm primary" data-fill-self="1">我写对了</button><button class="btn sm danger" data-fill-self="0">我写错了</button></div>
+    </div>` : '');
   const solutionPanel = showSolution ? `<div class="feedback" id="solution-panel" style="display:${p.reveal ? 'block' : 'none'}">
       <h4>${icon('book', 15)} 参考答案</h4>
       <div class="exp" style="white-space:normal">${fmt(q.solution || q.explanation || '见教材。')}</div>
@@ -802,7 +816,7 @@ function renderExam(examId) {
       return `<button class="option ${val === L ? 'selected' : ''}" data-opt="${L}"><span class="letter">${L}</span><span>${fmt(o)}</span></button>`;
     }).join('')}</div>`;
   } else if (q.type === 'fill') {
-    answerBlock = `<div class="answer-area"><input class="input" id="fill-input" placeholder="输入答案（考试中不显示对错）" value="${esc(val)}" autocomplete="off"></div>`;
+    answerBlock = `<div class="answer-area"><input class="input" id="fill-input" placeholder="输入答案（考试中不显示对错）" value="${esc(val)}" autocomplete="off"></div><div class="tiny muted mt8">复杂公式可先写在纸上；交卷后到题库本题用“拍照批改”识别。</div>`;
   } else {
     answerBlock = `<div class="mt16"><div class="small muted mb8">主观题请写在纸上，交卷后对照标准答案自评。</div><textarea class="textarea" id="calc-note" placeholder="可记录关键步骤（选填）">${esc(val)}</textarea></div>`;
   }
@@ -1266,6 +1280,39 @@ function bindPractice() {
     sf.onclick = doSubmit;
     $('#fill-input').onkeydown = (e) => { if (e.key === 'Enter') doSubmit(); };
   }
+  $$('[data-ins]').forEach((b) => b.onclick = () => {
+    const el = $('#fill-input'); if (!el) return;
+    const start = el.selectionStart ?? el.value.length, end = el.selectionEnd ?? start;
+    el.value = el.value.slice(0, start) + b.dataset.ins + el.value.slice(end);
+    el.setSelectionRange(start + b.dataset.ins.length, start + b.dataset.ins.length);
+    el.focus();
+  });
+  if ($('#fill-reveal-btn')) $('#fill-reveal-btn').onclick = () => {
+    p.revealed ||= {}; p.revealed[q.id] = true; savePractice(); renderRoute();
+  };
+  if ($('#fill-photo-btn')) $('#fill-photo-btn').onclick = () => {
+    if (!S.settings.api?.key) {
+      modal({ title: '先配置视觉模型', body: '<p class="small">单题拍照批改需要先填一个支持图片的 OpenAI 兼容 API。也可以直接点“不会，直接看答案”自评。</p>', ok: '去设置', cancel: '稍后', onOk: () => { location.hash = '#/settings'; } });
+      return;
+    }
+    $('#fill-photo').click();
+  };
+  if ($('#fill-photo')) $('#fill-photo').onchange = async (e) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    const img = await compressImage(f);
+    e.target.value = '';
+    await gradeFillPhoto(q, img);
+  };
+  if ($('#fill-retry')) $('#fill-retry').onclick = () => {
+    delete S.progress.answers[q.id]; delete p.submitted[q.id]; delete p.revealed?.[q.id]; delete p.aiComment?.[q.id];
+    saveProgress(); savePractice(); renderRoute();
+  };
+  $$('[data-fill-self]').forEach((b) => b.onclick = () => {
+    const ok = b.dataset.fillSelf === '1';
+    p.submitted[q.id] = true;
+    recordAnswer(q, '（看答案自评）', ok);
+    savePractice(); renderRoute();
+  });
   const rs = $('#reveal-solution');
   if (rs) rs.onclick = () => { p.reveal = true; renderRoute(); };
   $$('[data-self]').forEach((b) => b.onclick = () => {
@@ -1289,6 +1336,46 @@ function bindPractice() {
       modal({ title: '练习完成', body: `<p class="small">这组共 ${p.ids.length} 题，已完成 ${done} 题。错题已自动收录。</p>`, ok: '看错题', cancel: '回题库', onOk: () => { location.hash = '#/wrong'; } });
     }
   };
+}
+
+async function gradeFillPhoto(q, dataUrl) {
+  const box = $('#fill-photo-result');
+  if (box) box.innerHTML = `<div class="feedback"><h4>${icon('sparkles', 15)} 正在识别手写作答…</h4><div class="exp">图片只发送给你配置的视觉模型服务，通常 5–20 秒。</div></div>`;
+  const prompt = `你是严格的概率论阅卷老师。学生手写了下面这道填空题的答案，并拍成了照片。请识别学生的作答，并与标准答案比对。
+
+题目：${q.stem}
+标准答案：${q.answer}
+${q.accepted && q.accepted.length ? '可接受写法：' + q.accepted.join('、') : ''}
+
+要求：
+- 数学等价即算正确（例如 0.5 与 1/2、2/3 与 0.6667、e^{-1} 与 1/e）。
+- 不要猜：字迹无法辨认判 unreadable；没有作答判 blank。
+- 只输出一个 JSON 对象，不要 Markdown：
+{"studentAnswer":"识别出的学生答案","verdict":"correct|partial|wrong|blank|unreadable","comment":"一句话指出对错原因"}`;
+  try {
+    const data = await callVision([dataUrl], prompt);
+    const r = Array.isArray(data.results) ? data.results[0] : data;
+    const verdict = ['correct', 'partial', 'wrong', 'blank', 'unreadable'].includes(r.verdict) ? r.verdict : 'wrong';
+    if (verdict === 'blank' || verdict === 'unreadable') {
+      if (box) box.innerHTML = `<div class="feedback ${verdict === 'blank' ? 'bad' : ''}"><h4>${icon('camera', 15)} ${verdict === 'blank' ? '没有识别到作答' : '字迹无法辨认'}</h4><div class="exp">${esc(r.comment || '请把答案写大一点、光线亮一点，再拍一张。')}</div><div class="row mt8"><button class="btn sm" id="fill-photo-retry">重拍</button><button class="btn sm" id="fill-fallback">看标准答案自评</button></div></div>`;
+      if ($('#fill-photo-retry')) $('#fill-photo-retry').onclick = () => $('#fill-photo').click();
+      if ($('#fill-fallback')) $('#fill-fallback').onclick = () => { S.practice.revealed ||= {}; S.practice.revealed[q.id] = true; savePractice(); renderRoute(); };
+      return;
+    }
+    const ok = verdict === 'correct';
+    S.practice.answers[q.id] = r.studentAnswer || '（拍照作答）';
+    S.practice.submitted[q.id] = true;
+    S.practice.aiComment ||= {};
+    S.practice.aiComment[q.id] = r.comment || (ok ? '与标准答案一致。' : '与标准答案不一致。');
+    recordAnswer(q, S.practice.answers[q.id], ok);
+    savePractice();
+    renderRoute();
+    toast(ok ? '拍照批改：答对了' : '拍照批改：答错了', 2800);
+  } catch (e) {
+    if (box) box.innerHTML = `<div class="feedback bad"><h4>${icon('x', 15)} 拍照批改失败</h4><div class="exp">${esc(e.message || e)}</div><p class="small muted mt8">可以检查设置里的接口/模型/Key；也可以直接看标准答案自评。</p><div class="row mt8"><button class="btn sm" id="fill-photo-retry">重拍</button><button class="btn sm" id="fill-fallback">看标准答案自评</button></div></div>`;
+    if ($('#fill-photo-retry')) $('#fill-photo-retry').onclick = () => $('#fill-photo').click();
+    if ($('#fill-fallback')) $('#fill-fallback').onclick = () => { S.practice.revealed ||= {}; S.practice.revealed[q.id] = true; savePractice(); renderRoute(); };
+  }
 }
 
 function bindExam(exam) {
