@@ -542,7 +542,7 @@ function renderHome() {
     <div class="feature-card">
       <div class="kicker" style="color:#f0a07a">Photo Grading</div>
       <h3 class="mt8">纸上写完，拍一张就批</h3>
-      <p>客观题答案写在纸上，拍照上传。配置视觉模型 API 后，会逐题识别你的作答、对照标准答案，给出对/错与原因；也可手动对照答案自评。</p>
+      <p>大题写在纸上，拍照上传。配置视觉模型后，会识别你的关键步骤、对照标准解答逐步给分，指出错在哪、漏了哪步；填空的复杂答案也能拍。选择题直接在题库点，不用拍。</p>
       <a class="btn" href="#/photo">${icon('camera', 16)} 去拍照批改</a>
     </div>
     <div class="feature-side">
@@ -666,12 +666,12 @@ function renderBank() {
 /* ================= 单题 / 练习 ================= */
 function startPractice(ids, title = '章节练习') {
   if (!ids.length) return toast('没有可练的题');
-  S.practice = { ids, idx: 0, title, submitted: {}, answers: {}, revealed: {}, aiComment: {} };
+  S.practice = { ids, idx: 0, title, submitted: {}, answers: {}, revealed: {}, aiComment: {}, aiGrade: {} };
   savePractice();
   location.hash = '#/practice';
 }
 function openQuestion(id) {
-  S.practice = { ids: [id], idx: 0, title: '单题练习', submitted: {}, answers: {}, revealed: {}, aiComment: {} };
+  S.practice = { ids: [id], idx: 0, title: '单题练习', submitted: {}, answers: {}, revealed: {}, aiComment: {}, aiGrade: {} };
   savePractice();
   location.hash = '#/practice';
 }
@@ -694,6 +694,7 @@ function renderPractice() {
   const submitted = !!p.submitted[q.id] || (qa.value != null && p.ids.length === 1);
   const revealed = !!p.revealed?.[q.id];
   const aiComment = p.aiComment?.[q.id] || '';
+  const aiGrade = p.aiGrade?.[q.id];
   const value = p.answers[q.id] ?? qa.value ?? '';
   const correct = qa.correct;
   const typeName = { fill: '填空题', choice: '单选题', calc: '计算题', proof: '证明题' }[q.type];
@@ -717,7 +718,12 @@ function renderPractice() {
       <input type="file" id="fill-photo" accept="image/*" capture="environment" class="hide">
       <div id="fill-photo-result"></div>`;
   } else {
-    answerBlock = `<div class="mt16"><div class="small muted mb8">主观题建议先写在纸上，再对照参考答案自评。</div><textarea class="textarea" id="calc-note" placeholder="可在这里记下你的思路或关键步骤（不会自动判分）">${esc(p.answers[q.id] || '')}</textarea><button class="btn primary mt12" id="reveal-solution">查看参考答案</button></div>`;
+    answerBlock = `<div class="mt16"><div class="small muted mb8">大题先写在纸上，拍下来让 AI 按标准答案逐步对照；也可以直接看参考答案自评。</div><textarea class="textarea" id="calc-note" placeholder="可在这里记下关键步骤（选填，不参与判分）">${esc(p.answers[q.id] || '')}</textarea>
+      <div class="answer-tools"><button class="btn sm" id="calc-photo-btn">${icon('camera', 14)} 拍照批改这道题</button><button class="btn sm" id="reveal-solution">查看参考答案</button><span class="tiny muted">写清题号和步骤</span></div>
+      <input type="file" id="calc-photo" accept="image/*" capture="environment" class="hide">
+      <div id="calc-photo-result"></div>
+      ${aiGrade ? `<div class="mt12">${renderGradeCard(q, aiGrade)}</div>` : ''}
+    </div>`;
   }
   const showSolution = q.type === 'calc' || q.type === 'proof';
   const feedback = submitted && (q.type === 'fill' || q.type === 'choice') ? `<div class="feedback ${correct ? 'ok' : 'bad'}">
@@ -843,7 +849,7 @@ function renderExam(examId) {
       <div class="between"><span class="small" style="font-weight:700">答题卡</span><span class="tiny muted">${Object.keys(st.answers).length}/${qs.length}</span></div>
       <div class="q-grid">${grid}</div>
       <div class="divider"></div>
-      <div class="exam-note">${icon('clock', 12)} 剩余时间到 0 自动交卷。<br>${icon('info', 12)} 填空/单选自动判分；计算/证明交卷后自评。</div>
+      <div class="exam-note">${icon('clock', 12)} 剩余时间到 0 自动交卷。<br>${icon('info', 12)} 填空/单选自动判分；计算/证明交卷后可到题库本题拍照批改。</div>
       <button class="btn accent block mt12" id="submit-exam-2">交卷并看结果</button>
     </aside>
   </div>`;
@@ -963,8 +969,18 @@ function renderWrong() {
 function renderPhoto() {
   const cfg = S.settings.api;
   const hasKey = !!cfg.key;
-  const examOptions = S.data.exams.map((e) => `<option value="${e.id}">模拟试题 ${e.no}</option>`).join('');
-  const inner = `<div class="kicker">Photo Grading</div><h1 class="page-title mt8">拍照批改</h1><p class="page-sub">把客观题答案写在纸上，拍照上传。识别与判分由你配置的视觉模型完成，照片只发送给该服务商。</p>
+  if (!S.photo) S.photo = { images: [], examId: 'exam1', range: 'mixed', selected: null };
+  S.photo.examId ||= 'exam1';
+  S.photo.range ||= 'mixed';
+  const examOptions = S.data.exams.map((e) => `<option value="${e.id}" ${e.id === S.photo.examId ? 'selected' : ''}>模拟试题 ${e.no}</option>`).join('');
+  const ranges = [
+    ['mixed', '大题 + 填空（推荐）'],
+    ['subjective', '只批大题（计算 / 证明）'],
+    ['fill', '只批填空题'],
+    ['choice', '只批单选题（一般不用）']
+  ];
+  const rangeOptions = ranges.map(([v, l]) => `<option value="${v}" ${v === S.photo.range ? 'selected' : ''}>${l}</option>`).join('');
+  const inner = `<div class="kicker">Photo Grading</div><h1 class="page-title mt8">拍照批改</h1><p class="page-sub">大题写在纸上，拍下来，AI 会按标准答案分步对照、指出错误并给分；填空的复杂答案也可以拍。选择题直接在题库点选，不用拍。</p>
     <div class="card pad mt20 anim" style="border-left:4px solid ${hasKey ? 'var(--green)' : 'var(--amber)'}">
       <div class="between wrap"><div class="row"><span style="color:${hasKey ? 'var(--green)' : 'var(--amber)'}">${icon(hasKey ? 'check' : 'info', 20)}</span><div><div style="font-weight:700;font-size:13.5px">${hasKey ? '视觉模型已配置' : '还没有配置视觉模型 API'}</div><div class="small muted mt4">${hasKey ? esc(cfg.model) + ' · ' + esc(cfg.endpoint.replace(/^https?:\/\//, '').split('/')[0]) : '不配置也能用：上传照片后对照标准答案手动自评。'}</div></div></div><a class="btn sm" href="#/settings">${hasKey ? '修改配置' : '去配置'}</a></div>
     </div>
@@ -972,27 +988,56 @@ function renderPhoto() {
       <div class="card pad anim">
         <div class="photo-controls mb12">
           <label><span>套卷</span><select class="select" id="photo-exam">${examOptions}</select></label>
-          <label><span>范围</span><select class="select" id="photo-range"><option value="objective">全部客观题</option><option value="fill">仅填空题</option><option value="choice">仅单选题</option></select></label>
+          <label><span>批改范围</span><select class="select" id="photo-range">${rangeOptions}</select></label>
         </div>
+        <div id="photo-q-picker" class="q-picker"></div>
         <input type="file" id="photo-file" accept="image/*" capture="environment" multiple class="hide">
-        <div class="dropzone" id="dropzone"><div class="dz-icon">${icon('camera', 24)}</div><div style="font-weight:700;font-size:13.5px">拍照或选择图片</div><div class="small muted mt4">支持多张，建议光线充足、答案写清题号</div></div>
+        <div class="dropzone" id="dropzone"><div class="dz-icon">${icon('camera', 24)}</div><div style="font-weight:700;font-size:13.5px">拍照或选择图片</div><div class="small muted mt4">大题写清题号和步骤；多题可拍一张整页</div></div>
         <div class="thumbs" id="thumbs"></div>
         <div class="row mt16 wrap"><button class="btn accent" id="grade-btn" ${hasKey ? '' : 'disabled'}>${icon('sparkles', 15)} 开始 AI 批改</button><button class="btn" id="manual-btn">手动对照自评</button><button class="btn ghost" id="clear-photo">清空</button></div>
         <p class="muted tiny mt12">${icon('lock', 12)} 图片仅存在当前页面内存中，刷新即清除；不会上传到本站服务器。</p>
       </div>
-      <div class="card pad anim"><div class="kicker">How it works</div><h3 class="serif mt8" style="font-size:18px">三步完成</h3><div class="today-list mt12"><div class="today-item"><span class="today-dot"></span><span class="small"><strong>1.</strong> 选套卷与范围</span></div><div class="today-item"><span class="today-dot" style="background:var(--indigo)"></span><span class="small"><strong>2.</strong> 拍下写好的答案</span></div><div class="today-item"><span class="today-dot" style="background:var(--amber)"></span><span class="small"><strong>3.</strong> AI 逐题识别 + 对照判分</span></div></div><div class="divider"></div><div class="small muted">没有 API Key？点“手动对照自评”，页面会列出标准答案，你只需勾对错。</div></div>
+      <div class="card pad anim"><div class="kicker">How it works</div><h3 class="serif mt8" style="font-size:18px">大题批改</h3><div class="today-list mt12"><div class="today-item"><span class="today-dot"></span><span class="small"><strong>1.</strong> 选套卷，勾选要批的题号</span></div><div class="today-item"><span class="today-dot" style="background:var(--indigo)"></span><span class="small"><strong>2.</strong> 拍下手写步骤（可多张）</span></div><div class="today-item"><span class="today-dot" style="background:var(--amber)"></span><span class="small"><strong>3.</strong> AI 逐步对照标准答案，指出错在哪、漏了哪步、给多少分</span></div></div><div class="divider"></div><div class="small muted">选择题不用拍：题库里点选项就即时判分。填空简单答案直接输入；复杂公式用单题「写纸上，拍照批改」。</div></div>
     </div>
     <div id="photo-results" class="mt20"></div>`;
   return shell('photo', inner, { crumb: 'Camera / 拍照批改' });
 }
 
-function photoQuestions() {
-  const ex = examById($('#photo-exam')?.value || 'exam1');
-  const range = $('#photo-range')?.value || 'objective';
+function photoRangeQuestions(ex, range) {
   if (!ex) return [];
-  return ex.sections.filter((s) => s.type === 'fill' || s.type === 'choice')
-    .filter((s) => range === 'objective' || s.type === range)
-    .flatMap((s) => s.questions);
+  const types = range === 'subjective' ? ['calc', 'proof'] : (range === 'mixed' ? ['fill', 'calc', 'proof'] : [range]);
+  return ex.sections.filter((s) => types.includes(s.type)).flatMap((s) => s.questions);
+}
+
+function photoQuestions() {
+  const ex = examById($('#photo-exam')?.value || S.photo?.examId || 'exam1');
+  const range = $('#photo-range')?.value || S.photo?.range || 'mixed';
+  let qs = photoRangeQuestions(ex, range);
+  if (Array.isArray(S.photo?.selected)) qs = qs.filter((q) => S.photo.selected.includes(q.id));
+  return qs;
+}
+
+function photoTypeName(t) { return { fill: '填空', choice: '单选', calc: '计算', proof: '证明' }[t] || t; }
+
+function renderPhotoPicker() {
+  const wrap = $('#photo-q-picker');
+  if (!wrap) return;
+  const ex = examById($('#photo-exam')?.value || S.photo?.examId || 'exam1');
+  const range = $('#photo-range')?.value || S.photo?.range || 'mixed';
+  const all = photoRangeQuestions(ex, range);
+  if (!Array.isArray(S.photo.selected)) S.photo.selected = all.map((q) => q.id);
+  const selected = new Set(S.photo.selected);
+  wrap.innerHTML = `<div class="between wrap mb8"><span class="small muted">批改题目（只选你实际拍到的题）</span><div class="row"><button type="button" class="btn ghost sm" id="pick-all">全选</button><button type="button" class="btn ghost sm" id="pick-none">清空</button></div></div>
+    <div class="q-picker-row">${all.map((q) => `<button type="button" class="q-pick ${selected.has(q.id) ? 'active' : ''}" data-pick="${q.id}"><b>${q.no}</b><span>${photoTypeName(q.type)}</span></button>`).join('')}</div>`;
+  $$('[data-pick]', wrap).forEach((b) => b.onclick = () => {
+    const id = b.dataset.pick;
+    const set = new Set(S.photo.selected);
+    if (set.has(id)) set.delete(id); else set.add(id);
+    S.photo.selected = Array.from(set);
+    renderPhotoPicker();
+  });
+  $('#pick-all', wrap).onclick = () => { S.photo.selected = all.map((q) => q.id); renderPhotoPicker(); };
+  $('#pick-none', wrap).onclick = () => { S.photo.selected = []; renderPhotoPicker(); };
 }
 
 function renderThumbs() {
@@ -1024,23 +1069,75 @@ async function compressImage(file, max = 1800, quality = 0.86) {
 function promptForPhoto(questions) {
   const list = questions.map((q) => ({
     id: q.id, no: q.no, type: q.type, stem: q.stem, options: q.options || null,
-    answer: q.answer, accepted: q.accepted || []
+    maxScore: q.score || (q.type === 'fill' || q.type === 'choice' ? 3 : 10),
+    answer: q.answer, accepted: q.accepted || [],
+    solution: q.solution || q.explanation || ''
   }));
-  return `你是严格的大学《概率论》阅卷老师。学生把一套模拟卷的客观题答案写在纸上并拍照。请完成：
-1) 识别照片中每道题的作答（按题号对应；选择题只认 A/B/C/D；填空题识别数学表达式）。
-2) 与标准答案逐题比对。填空题只要数学等价就算对（如 0.5 与 1/2、2/3 与 0.6667；允许等价变形）。
-3) 如果照片模糊、题号缺失、作答无法辨认，不要猜，判为 unreadable 或 blank。
+  const hasSubjective = questions.some((q) => q.type === 'calc' || q.type === 'proof');
+  return `你是严格的大学《概率论》阅卷老师。学生把下面题目的手写解答写在纸上并拍照。请逐题批改。
 
-题目与标准答案（JSON）：
+批改规则：
+1. 先识别学生的手写作答。填空题填 studentAnswer；计算/证明题把关键步骤转写到 studentWork（不必逐字，保留公式、积分限、关键推理）。
+2. 计算/证明题必须对照参考解答按步骤给分，score 为 0 到 maxScore 的整数或半分。指出具体错误：概念错误、公式用错、积分限错、代数/计算错、逻辑跳步；并列出缺失的关键步骤。
+3. 学生方法如果与参考答案不同但数学上正确，照常给满分；只有最终答案对但关键步骤缺失，不能给满分。
+4. 填空题数学等价即算正确（如 0.5 与 1/2、2/3 与 0.6667）；score 给 maxScore 或 0。
+5. 照片模糊、题号缺失、作答无法辨认：判 unreadable 或 blank，不要猜。
+6. 选择题只认 A/B/C/D，但本页一般不会出现。
+
+题目与参考答案（JSON）：
 ${JSON.stringify(list)}
 
 只输出一个 JSON 对象，不要 Markdown 代码围栏，不要解释。格式：
-{"results":[{"id":"e1q1","studentAnswer":"学生答案或空","verdict":"correct|partial|wrong|blank|unreadable","comment":"一句话说明，指出错在哪/为什么对"}]}
+{"results":[{"id":"e1q11","studentAnswer":"填空题答案","studentWork":"大题的关键步骤转写","score":7,"maxScore":10,"verdict":"correct|partial|wrong|blank|unreadable","errors":["具体错误1","具体错误2"],"missing":["缺失的关键步骤"],"comment":"总评，指出最致命的错误","correctApproach":"正确思路/关键修正，可省略"}]}
 
-必须覆盖上面列表中的每一道题，顺序一致。`;
+必须覆盖上面列表中的每一道题，顺序一致。${hasSubjective ? '这是大题批改，务必逐步骤对照，不要只对最终答案。' : ''}`;
 }
 
-async function callVision(images, prompt) {
+function normalizeGrade(r, q) {
+  const maxScore = Number(q.score) || (q.type === 'fill' || q.type === 'choice' ? 3 : 10);
+  let verdict = ['correct', 'partial', 'wrong', 'blank', 'unreadable'].includes(r?.verdict) ? r.verdict : 'wrong';
+  let score = Number(r?.score);
+  if (!Number.isFinite(score)) {
+    score = verdict === 'correct' ? maxScore : (verdict === 'partial' ? Math.round(maxScore * 0.6) : 0);
+  }
+  score = Math.max(0, Math.min(maxScore, score));
+  const asArr = (v) => Array.isArray(v) ? v.filter(Boolean).map(String) : (v ? [String(v)] : []);
+  return {
+    id: q.id,
+    verdict,
+    score,
+    maxScore,
+    studentText: String(r?.studentWork || r?.studentAnswer || ''),
+    studentAnswer: String(r?.studentAnswer || ''),
+    errors: asArr(r?.errors),
+    missing: asArr(r?.missing),
+    comment: String(r?.comment || ''),
+    correctApproach: String(r?.correctApproach || '')
+  };
+}
+
+function verdictLabel(v) {
+  return ({ correct: '正确', partial: '部分正确', wrong: '错误', blank: '未作答', unreadable: '无法识别' })[v] || v;
+}
+
+function renderGradeCard(q, g) {
+  const isObj = q.type === 'fill' || q.type === 'choice';
+  const typeName = photoTypeName(q.type);
+  return `<div class="grade-card">
+    <div class="g-head"><div class="row"><span class="q-no">${q.no}</span><strong class="small">第 ${q.no} 题</strong><span class="chip gray">${typeName}</span><span class="chip ${g.score >= g.maxScore ? 'green' : (g.score > 0 ? 'orange' : 'red')}">${g.score}/${g.maxScore} 分</span></div><span class="verdict ${g.verdict}">${verdictLabel(g.verdict)}</span></div>
+    <div class="g-body">
+      ${isObj ? `你的答案：<strong>${esc(g.studentAnswer || '—')}</strong> · 标准答案：<strong>${esc(q.answer)}</strong>` : `<div class="student-work"><span class="tiny muted">你的解答（识别）</span><br>${esc(g.studentText || '—').replace(/\n/g, '<br>')}</div>`}
+      ${g.errors.length ? `<div class="grade-errors"><b>错误点</b><ul>${g.errors.map((x) => `<li>${fmt(x)}</li>`).join('')}</ul></div>` : ''}
+      ${g.missing.length ? `<div class="grade-missing"><b>缺少的步骤</b><ul>${g.missing.map((x) => `<li>${fmt(x)}</li>`).join('')}</ul></div>` : ''}
+      ${g.comment ? `<div class="grade-comment"><b>总评：</b>${fmt(g.comment)}</div>` : ''}
+      ${g.correctApproach ? `<div class="grade-approach"><b>正确思路：</b>${fmt(g.correctApproach)}</div>` : ''}
+      ${!isObj ? `<details class="std-solution"><summary>展开标准解答</summary><div>${fmt(q.solution || q.answer || '')}</div></details>` : ''}
+      <div class="mt8"><a class="btn ghost sm" href="#/q/${q.id}">看原题与标准答案 ${icon('arrowRight', 12)}</a></div>
+    </div>
+  </div>`;
+}
+
+async function callVision(images, prompt, maxTokens = 3000) {
   const cfg = S.settings.api;
   if (!cfg.key) throw new Error('还没有配置 API Key');
   const content = [{ type: 'text', text: prompt }, ...images.map((url) => ({ type: 'image_url', image_url: { url } }))];
@@ -1050,7 +1147,7 @@ async function callVision(images, prompt) {
     body: JSON.stringify({
       model: cfg.model,
       temperature: 0,
-      max_tokens: 3000,
+      max_tokens: maxTokens,
       messages: [
         { role: 'system', content: '你是严谨的概率论阅卷老师。只输出合法 JSON，不输出 Markdown。' },
         { role: 'user', content }
@@ -1073,42 +1170,57 @@ async function runPhotoGrade() {
   const qs = photoQuestions();
   const imgs = S.photo?.images || [];
   if (!imgs.length) return toast('先拍照或选择图片');
+  if (!qs.length) return toast('先勾选要批改的题号');
   if (!S.settings.api.key) return toast('请先在设置里配置 API Key');
   const box = $('#photo-results');
-  box.innerHTML = `<div class="card pad center"><div class="serif" style="font-size:18px">正在识别与判分…</div><p class="small muted mt8">图片会上传到你配置的视觉模型服务，通常需要 10–40 秒。</p></div>`;
+  box.innerHTML = `<div class="card pad center"><div class="serif" style="font-size:18px">正在识别与分步批改…</div><p class="small muted mt8">已选 ${qs.length} 题。大题会逐步骤对照，通常需要 15–60 秒。</p></div>`;
   try {
-    const data = await callVision(imgs, promptForPhoto(qs));
+    const data = await callVision(imgs, promptForPhoto(qs), 6000);
     const results = Array.isArray(data.results) ? data.results : [];
     if (!results.length) throw new Error('没有识别到结果，请换一张更清晰的照片');
     const map = new Map(results.map((r) => [r.id, r]));
-    const rows = qs.map((q) => {
-      const r = map.get(q.id) || { verdict: 'unreadable', comment: '模型未返回此题', studentAnswer: '' };
-      let v = r.verdict;
-      if (!['correct', 'partial', 'wrong', 'blank', 'unreadable'].includes(v)) v = 'wrong';
-      if (v === 'correct') recordAnswer(q, r.studentAnswer || '', true);
-      else if (v === 'wrong' || v === 'partial') recordAnswer(q, r.studentAnswer || '', false);
-      return `<div class="grade-card"><div class="g-head"><div class="row"><span class="q-no">${q.no}</span><strong class="small">第 ${q.no} 题</strong><span class="chip gray">${q.type === 'choice' ? '单选' : '填空'}</span></div><span class="verdict ${v}">${({ correct: '正确', partial: '部分正确', wrong: '错误', blank: '未作答', unreadable: '无法识别' })[v]}</span></div>
-        <div class="g-body">你的答案：<strong>${esc(r.studentAnswer || '—')}</strong> · 标准答案：<strong>${esc(q.answer)}</strong><br>${esc(r.comment || '')}</div></div>`;
-    }).join('');
-    const nCorrect = results.filter((r) => r.verdict === 'correct').length;
-    box.innerHTML = `<div class="between wrap mb12"><div><div class="kicker">Grading Result</div><h2 class="section-title mt8">批改结果</h2><p class="small muted mt4">识别 ${results.length} 题 · 正确 ${nCorrect} 题 · 正确率 ${Math.round(nCorrect / Math.max(1, results.length) * 100)}%</p></div><button class="btn" id="copy-grade">${icon('download', 14)} 复制结果</button></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:9px" class="grade-grid">${rows}</div>`;
-    $('#copy-grade').onclick = () => copyText(results.map((r) => `第${map.get(r.id)?.no ?? ''}题 ${r.verdict} 我的答案:${r.studentAnswer || '—'} 正确答案:${qById(r.id)?.answer} ${r.comment || ''}`).join('\n')).then(() => toast('已复制'));
+    const graded = qs.map((q) => {
+      const g = normalizeGrade(map.get(q.id) || { verdict: 'unreadable', comment: '模型未返回此题' }, q);
+      if (g.verdict !== 'blank' && g.verdict !== 'unreadable') {
+        const ok = g.verdict === 'correct' || g.score >= g.maxScore * 0.6;
+        recordAnswer(q, g.studentText || g.studentAnswer || '', ok, g.score);
+      }
+      return { q, g };
+    });
+    const totalScore = graded.reduce((n, x) => n + x.g.score, 0);
+    const totalMax = graded.reduce((n, x) => n + x.g.maxScore, 0);
+    const rows = graded.map((x) => renderGradeCard(x.q, x.g)).join('');
+    box.innerHTML = `<div class="between wrap mb12"><div><div class="kicker">Grading Result</div><h2 class="section-title mt8">批改结果</h2><p class="small muted mt4">批改 ${graded.length} 题 · 得分 <strong>${totalScore}/${totalMax}</strong> · 低于 60% 的题已自动进错题本</p></div><button class="btn" id="copy-grade">${icon('download', 14)} 复制结果</button></div><div class="grade-grid">${rows}</div>`;
+    $('#copy-grade').onclick = () => copyText(graded.map(({ q, g }) => `第${q.no}题 ${g.score}/${g.maxScore} ${verdictLabel(g.verdict)}${g.errors.length ? ' 错误：' + g.errors.join('；') : ''}${g.comment ? ' 总评：' + g.comment : ''}`).join('\n')).then(() => toast('已复制'));
+    setTimeout(() => box.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
   } catch (e) {
-    box.innerHTML = `<div class="card pad" style="border-left:4px solid var(--red)"><div class="row" style="color:var(--red)">${icon('x', 18)}<strong>批改失败</strong></div><p class="small mt8">${esc(e.message || e)}</p><p class="small muted mt8">常见原因：Key 无效、接口地址不对、模型不支持图片、网络/CORS 限制。也可以点“手动对照自评”。</p></div>`;
+    box.innerHTML = `<div class="card pad" style="border-left:4px solid var(--red)"><div class="row" style="color:var(--red)">${icon('x', 18)}<strong>批改失败</strong></div><p class="small mt8">${esc(e.message || e)}</p><p class="small muted mt8">常见原因：Key 无效、接口地址不对、模型不支持图片、输出被截断、网络/CORS 限制。可以只选 1 题重试，或点“手动对照自评”。</p></div>`;
   }
 }
 
 function manualGrade() {
   const qs = photoQuestions();
+  if (!qs.length) return toast('先勾选要批改的题号');
   const box = $('#photo-results');
-  box.innerHTML = `<div class="card pad"><div class="between wrap"><div><div class="kicker">Manual Check</div><h2 class="section-title mt8">对照标准答案自评</h2></div><button class="btn sm" id="manual-all-right">全部按答对</button></div><div class="mt12" style="display:grid;gap:8px">${qs.map((q) => `<div class="grade-card"><div class="g-head"><div class="row"><span class="q-no">${q.no}</span><strong class="small">第 ${q.no} 题</strong></div><div class="row"><button class="btn sm" data-manual="${q.id}" data-ok="1">对</button><button class="btn sm danger" data-manual="${q.id}" data-ok="0">错</button></div></div><div class="g-body">${fmt(q.stem)}<br><span class="small muted">标准答案：</span><strong>${esc(q.answer)}</strong></div></div>`).join('')}</div></div>`;
+  box.innerHTML = `<div class="card pad"><div class="between wrap"><div><div class="kicker">Manual Check</div><h2 class="section-title mt8">对照标准答案自评</h2></div><button class="btn sm" id="manual-all-right">全部按满分</button></div><div class="mt12 grade-grid">${qs.map((q) => {
+    const isObj = q.type === 'fill' || q.type === 'choice';
+    const max = q.score || (isObj ? 3 : 10);
+    const buttons = isObj ? `<button class="btn sm" data-manual="${q.id}" data-ok="1">对</button><button class="btn sm danger" data-manual="${q.id}" data-ok="0">错</button>` : [0, .4, .6, .8, 1].map((r) => `<button class="btn sm" data-manual-score="${q.id}" data-score="${Math.round(max * r)}">${Math.round(max * r)}</button>`).join('');
+    return `<div class="grade-card"><div class="g-head"><div class="row"><span class="q-no">${q.no}</span><strong class="small">第 ${q.no} 题</strong><span class="chip gray">${photoTypeName(q.type)}</span></div><div class="row">${buttons}</div></div><div class="g-body">${fmt(q.stem)}<br><span class="small muted">标准答案：</span><strong>${esc(q.answer)}</strong><br><a class="small" style="color:var(--accent)" href="#/q/${q.id}">看完整解答</a></div></div>`;
+  }).join('')}</div></div>`;
   $$('[data-manual]', box).forEach((b) => b.onclick = () => {
     const q = qById(b.dataset.manual); const ok = b.dataset.ok === '1';
-    recordAnswer(q, ok ? q.answer : '', ok);
+    recordAnswer(q, ok ? q.answer : '', ok, ok ? (q.score || 3) : 0);
     b.closest('.grade-card').style.opacity = '.55';
     toast(ok ? '已记为答对' : '已加入错题本');
   });
-  $('#manual-all-right').onclick = () => { qs.forEach((q) => recordAnswer(q, q.answer, true)); toast('已全部记为答对'); };
+  $$('[data-manual-score]', box).forEach((b) => b.onclick = () => {
+    const q = qById(b.dataset.manualScore); const score = +b.dataset.score; const max = q.score || 10;
+    recordAnswer(q, '（手动自评）', score >= max * 0.6, score);
+    b.closest('.grade-card').style.opacity = '.55';
+    toast(`已记录 ${score}/${max} 分`);
+  });
+  $('#manual-all-right').onclick = () => { qs.forEach((q) => recordAnswer(q, q.answer, true, q.score || 3)); toast('已全部按满分记录'); };
 }
 
 /* ================= 设置 ================= */
@@ -1128,7 +1240,7 @@ function renderSettings() {
         <p class="muted tiny mt10">锁定后会清除本机保存的密钥，下次需重新输入访问口令。内容不会上传到任何服务器。</p>
       </div>
       <div class="card settings-block"><h3>学习数据</h3><p class="small muted mt4">导出 JSON 备份，可在手机/电脑间迁移。</p><div class="row wrap mt12"><button class="btn sm" id="export-data">${icon('download', 14)} 导出进度</button><button class="btn sm" id="import-btn">${icon('upload', 14)} 导入进度</button><input type="file" id="import-file" accept="application/json" class="hide"></div><div class="divider"></div><button class="btn sm danger" id="clear-data">${icon('trash', 14)} 清空全部学习记录</button></div>
-      <div class="card settings-block"><h3>使用说明</h3><ul class="tip-list"><li>填空/单选：输入或点选后即时判分。</li><li>计算/证明：先写纸上，再看参考答案自评。</li><li>模拟卷：120 分钟计时，交卷后客观题自动判分。</li><li>拍照批改：需配置支持图片的 OpenAI 兼容模型。</li><li>错题：答错自动收录，重做答对自动标记解决。</li></ul></div>
+      <div class="card settings-block"><h3>使用说明</h3><ul class="tip-list"><li>填空/单选：输入或点选后即时判分；选择题不用拍照。</li><li>大题：写在纸上拍照，AI 逐步对照标准解答、指出错误并给分；也可看答案自评。</li><li>模拟卷：120 分钟计时，交卷后客观题自动判分。</li><li>拍照批改：需配置支持图片的 OpenAI 兼容模型。</li><li>错题：答错自动收录，重做答对自动标记解决。</li></ul></div>
     </div>
     <div class="card pad mt16"><div class="row" style="color:var(--amber)">${icon('info', 18)}<div class="small"><strong>关于内容保密：</strong>本站题干与答案以密文形式随站点发布，未解锁时无法读取；但任何加密都无法阻止“已解锁的人主动转发”。请勿把访问口令发给他人。原始 PDF 未上传。</div></div></div>`;
   return shell('settings', inner, { crumb: 'Settings / 设置' });
@@ -1303,6 +1415,19 @@ function bindPractice() {
     e.target.value = '';
     await gradeFillPhoto(q, img);
   };
+  if ($('#calc-photo-btn')) $('#calc-photo-btn').onclick = () => {
+    if (!S.settings.api?.key) {
+      modal({ title: '先配置视觉模型', body: '<p class="small">大题拍照批改需要先填一个支持图片的 OpenAI 兼容 API。也可以直接看参考答案自评。</p>', ok: '去设置', cancel: '稍后', onOk: () => { location.hash = '#/settings'; } });
+      return;
+    }
+    $('#calc-photo').click();
+  };
+  if ($('#calc-photo')) $('#calc-photo').onchange = async (e) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    const img = await compressImage(f);
+    e.target.value = '';
+    await gradeCalcPhoto(q, img);
+  };
   if ($('#fill-retry')) $('#fill-retry').onclick = () => {
     delete S.progress.answers[q.id]; delete p.submitted[q.id]; delete p.revealed?.[q.id]; delete p.aiComment?.[q.id];
     saveProgress(); savePractice(); renderRoute();
@@ -1378,6 +1503,34 @@ ${q.accepted && q.accepted.length ? '可接受写法：' + q.accepted.join('、'
   }
 }
 
+async function gradeCalcPhoto(q, dataUrl) {
+  const box = $('#calc-photo-result');
+  if (box) box.innerHTML = `<div class="feedback"><h4>${icon('sparkles', 15)} 正在逐步批改这道大题…</h4><div class="exp">会识别你的关键步骤，对照标准解答指出错误和缺失步骤，通常 10–30 秒。</div></div>`;
+  try {
+    const data = await callVision([dataUrl], promptForPhoto([q]), 3200);
+    const raw = Array.isArray(data.results) ? data.results[0] : data;
+    const g = normalizeGrade(raw || { verdict: 'unreadable' }, q);
+    if (g.verdict === 'blank' || g.verdict === 'unreadable') {
+      if (box) box.innerHTML = `<div class="feedback bad"><h4>${icon('camera', 15)} ${g.verdict === 'blank' ? '没有识别到作答' : '步骤无法辨认'}</h4><div class="exp">${esc(g.comment || '把题号写大、光线亮一点，再拍一张。')}</div><div class="row mt8"><button class="btn sm" id="calc-photo-retry">重拍</button><button class="btn sm" id="calc-fallback">看参考答案</button></div></div>`;
+      if ($('#calc-photo-retry')) $('#calc-photo-retry').onclick = () => $('#calc-photo').click();
+      if ($('#calc-fallback')) $('#calc-fallback').onclick = () => { S.practice.reveal = true; renderRoute(); };
+      return;
+    }
+    S.practice.aiGrade ||= {};
+    S.practice.aiGrade[q.id] = g;
+    S.practice.answers[q.id] = g.studentText;
+    recordAnswer(q, g.studentText, g.score >= g.maxScore * 0.6, g.score);
+    savePractice();
+    renderRoute();
+    setTimeout(() => { const el = document.querySelector('.grade-card'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 180);
+    toast(`批改：${g.score}/${g.maxScore} 分`, 3000);
+  } catch (e) {
+    if (box) box.innerHTML = `<div class="feedback bad"><h4>${icon('x', 15)} 大题批改失败</h4><div class="exp">${esc(e.message || e)}</div><p class="small muted mt8">可以先只拍一道题重试；也可以直接看参考答案自评。</p><div class="row mt8"><button class="btn sm" id="calc-photo-retry">重拍</button><button class="btn sm" id="calc-fallback">看参考答案</button></div></div>`;
+    if ($('#calc-photo-retry')) $('#calc-photo-retry').onclick = () => $('#calc-photo').click();
+    if ($('#calc-fallback')) $('#calc-fallback').onclick = () => { S.practice.reveal = true; renderRoute(); };
+  }
+}
+
 function bindExam(exam) {
   if (!exam) return;
   const st = S.progress.exams[exam.id];
@@ -1425,7 +1578,10 @@ function bindResult() {
 }
 
 function bindPhoto() {
-  if (!S.photo) S.photo = { images: [] };
+  if (!S.photo) S.photo = { images: [], examId: 'exam1', range: 'mixed', selected: null };
+  S.photo.images ||= [];
+  S.photo.examId ||= 'exam1';
+  S.photo.range ||= 'mixed';
   const dz = $('#dropzone'), fi = $('#photo-file');
   if (!dz || !fi) return;
   dz.onclick = () => fi.click();
@@ -1437,11 +1593,22 @@ function bindPhoto() {
   };
   fi.onchange = async () => { await addPhotos(Array.from(fi.files || [])); fi.value = ''; };
   renderThumbs();
+  renderPhotoPicker();
   if ($('#grade-btn')) $('#grade-btn').onclick = runPhotoGrade;
   if ($('#manual-btn')) $('#manual-btn').onclick = manualGrade;
   if ($('#clear-photo')) $('#clear-photo').onclick = () => { S.photo.images = []; renderThumbs(); $('#photo-results').innerHTML = ''; };
-  if ($('#photo-exam')) $('#photo-exam').onchange = () => { $('#photo-results').innerHTML = ''; };
-  if ($('#photo-range')) $('#photo-range').onchange = () => { $('#photo-results').innerHTML = ''; };
+  if ($('#photo-exam')) $('#photo-exam').onchange = () => {
+    S.photo.examId = $('#photo-exam').value;
+    S.photo.selected = null;
+    $('#photo-results').innerHTML = '';
+    renderPhotoPicker();
+  };
+  if ($('#photo-range')) $('#photo-range').onchange = () => {
+    S.photo.range = $('#photo-range').value;
+    S.photo.selected = null;
+    $('#photo-results').innerHTML = '';
+    renderPhotoPicker();
+  };
 }
 
 async function addPhotos(files) {
