@@ -903,6 +903,33 @@ function submitExam(exam, auto = false) {
   location.hash = `#/exam/${exam.id}/result`;
 }
 
+function renderExamAiPanel(q, g) {
+  return `<div class="exam-ai-panel">
+    <div class="between wrap"><span class="chip ${g.score >= g.maxScore ? 'green' : (g.score > 0 ? 'orange' : 'red')}">AI 批改 ${g.score}/${g.maxScore} 分</span><span class="verdict ${g.verdict}">${verdictLabel(g.verdict)}</span></div>
+    ${g.studentText ? `<div class="student-work"><span class="tiny muted">你的解答（识别）</span><br>${esc(g.studentText).replace(/\n/g, '<br>')}</div>` : ''}
+    ${g.errors.length ? `<div class="grade-errors"><b>错误点</b><ul>${g.errors.map((x) => `<li>${fmt(x)}</li>`).join('')}</ul></div>` : ''}
+    ${g.missing.length ? `<div class="grade-missing"><b>缺少的步骤</b><ul>${g.missing.map((x) => `<li>${fmt(x)}</li>`).join('')}</ul></div>` : ''}
+    ${g.comment ? `<div class="grade-comment"><b>总评：</b>${fmt(g.comment)}</div>` : ''}
+    ${g.correctApproach ? `<div class="grade-approach"><b>正确思路：</b>${fmt(g.correctApproach)}</div>` : ''}
+    <div class="small mt8"><a href="#/q/${q.id}" style="color:var(--accent)">看原题与标准答案</a></div>
+  </div>`;
+}
+
+function renderExamSubjectivePanel(exam, st, subjective) {
+  return `<div class="card pad mt16"><div class="between wrap"><h3 class="serif" style="font-size:19px">主观题评分</h3><span class="small muted">可以拍照让 AI 按标准答案批改，也可以手动点分数</span></div>
+    <div class="mt12" style="display:grid;gap:10px">${subjective.map((q) => {
+      const g = st.aiGrades?.[q.id];
+      const self = st.selfScores?.[q.id];
+      return `<div class="exam-sub-row">
+        <div class="grow"><div class="small">第 ${q.no} 题 · ${esc(q.sectionTitle || '')}</div><div class="tiny muted" style="margin:3px 0 4px">${esc(String(q.stem || '').slice(0, 70))}${String(q.stem || '').length > 70 ? '…' : ''}</div><div class="tiny muted">满分 ${q.score || 10} · <a href="#/q/${q.id}" style="color:var(--accent)">打开题目与答案</a>${g ? ` · <span style="color:var(--green)">AI 已批 ${g.score}/${g.maxScore}</span>` : ''}</div></div>
+        <div class="row wrap exam-sub-controls"><div class="self-score" style="margin:0">${[0, .4, .6, .8, 1].map((r) => `<button class="btn sm ${self === Math.round((q.score || 10) * r) ? 'primary' : ''}" data-self-exam="${q.id}" data-score="${Math.round((q.score || 10) * r)}">${Math.round((q.score || 10) * r)}</button>`).join('')}</div><button type="button" class="btn accent sm" data-exam-photo="${q.id}">${icon('camera', 14)} 拍照批改</button></div>
+        <input type="file" id="exam-photo-${q.id}" accept="image/*" capture="environment" class="hide">
+        <div id="exam-grade-${q.id}"></div>
+        ${g ? renderExamAiPanel(q, g) : ''}
+      </div>`;
+    }).join('')}</div></div>`;
+}
+
 function renderResult(exam, st) {
   const qs = allExamQuestions(exam);
   const subjective = qs.filter((q) => q.type === 'calc' || q.type === 'proof');
@@ -915,18 +942,18 @@ function renderResult(exam, st) {
     const ok = st.results?.[q.id];
     const self = st.selfScores?.[q.id];
     return `<a class="q-row" href="#/q/${q.id}">
-      <span class="q-no">${i + 1}</span><span class="grow"><span class="stem">${fmt(q.stem)}</span><span class="tags"><span class="chip gray">${esc(q.sectionTitle || '')}</span>${isObj ? `<span class="chip ${ok ? 'green' : 'red'}">${ok ? '对' : '错'} · ${q.answer}</span>` : `<span class="chip ${self != null ? 'green' : 'gray'}">自评 ${self ?? '—'}/${q.score || 10}</span>`}</span></span>${icon('chevronRight', 15)}</a>`;
+      <span class="q-no">${i + 1}</span><span class="grow"><span class="stem">${fmt(q.stem)}</span><span class="tags"><span class="chip gray">${esc(q.sectionTitle || '')}</span>${isObj ? `<span class="chip ${ok ? 'green' : 'red'}">${ok ? '对' : '错'} · ${q.answer}</span>` : `<span class="chip ${self != null ? 'green' : 'gray'}">${st.aiGrades?.[q.id] ? 'AI' : '自评'} ${self ?? '—'}/${q.score || 10}</span>`}</span></span>${icon('chevronRight', 15)}</a>`;
   }).join('');
   const inner = `
     <div class="result-hero anim">
-      <div><div class="kicker" style="color:#f0a07a">Result · ${esc(exam.title)}</div><div class="row mt12" style="align-items:flex-end;gap:10px"><div class="result-score">${total}</div><div style="padding-bottom:8px;opacity:.7">/ ${sectionScore(exam)} 分</div></div><p style="color:rgba(247,242,231,.65);font-size:12.5px;margin-top:8px">客观题 ${st.objectiveScore || 0}/${objectiveTotal} · 主观题自评 ${selfTotal}/${subMax}</p></div>
+      <div><div class="kicker" style="color:#f0a07a">Result · ${esc(exam.title)}</div><div class="row mt12" style="align-items:flex-end;gap:10px"><div class="result-score">${total}</div><div style="padding-bottom:8px;opacity:.7">/ ${sectionScore(exam)} 分</div></div><p style="color:rgba(247,242,231,.65);font-size:12.5px;margin-top:8px">客观题 ${st.objectiveScore || 0}/${objectiveTotal} · 主观题（AI/自评） ${selfTotal}/${subMax}</p></div>
       <div style="display:grid;gap:8px;min-width:170px"><a class="btn" href="#/exam/${exam.id}/review" style="background:#f7f2e7;color:var(--indigo);border-color:#f7f2e7">${icon('list', 15)} 逐题复盘</a><button class="btn" id="retake-exam" style="background:transparent;color:#f7f2e7;border-color:rgba(255,255,255,.3)">${icon('refresh', 15)} 重做这套</button></div>
     </div>
     <div class="grid result-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px">
       <div class="card pad"><div class="kicker">客观题</div><div class="serif" style="font-size:30px;margin-top:4px">${st.objectiveScore || 0}<span class="muted" style="font-size:14px"> / ${objectiveTotal}</span></div><div class="small muted mt8">填空与单选已自动判分</div></div>
-      <div class="card pad"><div class="kicker">主观题</div><div class="serif" style="font-size:30px;margin-top:4px">${selfTotal}<span class="muted" style="font-size:14px"> / ${subMax}</span></div><div class="small muted mt8">按参考答案自评，点击下方按钮调整</div></div>
+      <div class="card pad"><div class="kicker">主观题</div><div class="serif" style="font-size:30px;margin-top:4px">${selfTotal}<span class="muted" style="font-size:14px"> / ${subMax}</span></div><div class="small muted mt8">按参考答案自评，或逐题拍照让 AI 批改</div></div>
     </div>
-    ${subjective.length ? `<div class="card pad mt16"><div class="between"><h3 class="serif" style="font-size:19px">主观题自评</h3><span class="small muted">对照答案给分</span></div><div class="mt12" style="display:grid;gap:9px">${subjective.map((q) => `<div class="between wrap" style="padding:10px 0;border-bottom:1px dashed var(--line)"><div class="grow"><div class="small">第 ${q.no} 题 · ${esc(q.sectionTitle || '')}</div><div class="tiny muted" style="margin:3px 0 4px">${esc(String(q.stem || '').slice(0, 60))}${String(q.stem || '').length > 60 ? '…' : ''}</div><div class="tiny muted">满分 ${q.score || 10} · <a href="#/q/${q.id}" style="color:var(--accent)">打开题目与答案</a></div></div><div class="self-score" style="margin:0">${[0, .4, .6, .8, 1].map((r) => `<button class="btn sm ${st.selfScores?.[q.id] === Math.round((q.score || 10) * r) ? 'primary' : ''}" data-self-exam="${q.id}" data-score="${Math.round((q.score || 10) * r)}">${Math.round((q.score || 10) * r)}</button>`).join('')}</div></div>`).join('')}</div></div>` : ''}
+    ${subjective.length ? renderExamSubjectivePanel(exam, st, subjective) : ''}
     <div class="section-head"><h2 class="section-title">逐题复盘</h2><span class="small muted">${qs.length} 题</span></div>
     <div class="q-list">${rows}</div>
     <div class="quiz-foot"><a class="btn" href="#/home">${icon('home', 15)} 回首页</a><a class="btn accent" href="#/bank">继续刷题 ${icon('arrowRight', 15)}</a></div>`;
@@ -980,7 +1007,7 @@ function renderPhoto() {
     ['choice', '只批单选题（一般不用）']
   ];
   const rangeOptions = ranges.map(([v, l]) => `<option value="${v}" ${v === S.photo.range ? 'selected' : ''}>${l}</option>`).join('');
-  const inner = `<div class="kicker">Photo Grading</div><h1 class="page-title mt8">拍照批改</h1><p class="page-sub">大题写在纸上，拍下来，AI 会按标准答案分步对照、指出错误并给分；填空的复杂答案也可以拍。选择题直接在题库点选，不用拍。</p>
+  const inner = `<div class="kicker">Photo Grading</div><h1 class="page-title mt8">拍照批改</h1><p class="page-sub">大题写在纸上，拍下来，AI 会按标准答案分步对照、指出错误并给分；填空的复杂答案也可以拍。选择题直接在题库点选，不用拍。如果这套卷已交卷，批改分数会同步回模拟考试成绩。</p>
     <div class="card pad mt20 anim" style="border-left:4px solid ${hasKey ? 'var(--green)' : 'var(--amber)'}">
       <div class="between wrap"><div class="row"><span style="color:${hasKey ? 'var(--green)' : 'var(--amber)'}">${icon(hasKey ? 'check' : 'info', 20)}</span><div><div style="font-weight:700;font-size:13.5px">${hasKey ? '视觉模型已配置' : '还没有配置视觉模型 API'}</div><div class="small muted mt4">${hasKey ? esc(cfg.model) + ' · ' + esc(cfg.endpoint.replace(/^https?:\/\//, '').split('/')[0]) : '不配置也能用：上传照片后对照标准答案手动自评。'}</div></div></div><a class="btn sm" href="#/settings">${hasKey ? '修改配置' : '去配置'}</a></div>
     </div>
@@ -1093,6 +1120,17 @@ ${JSON.stringify(list)}
 必须覆盖上面列表中的每一道题，顺序一致。${hasSubjective ? '这是大题批改，务必逐步骤对照，不要只对最终答案。' : ''}`;
 }
 
+function syncExamGrade(q, g) {
+  if (q.type !== 'calc' && q.type !== 'proof') return;
+  const st = S.progress.exams[q.examId];
+  if (!st || !st.submitted) return;
+  st.aiGrades ||= {};
+  st.selfScores ||= {};
+  st.aiGrades[q.id] = g;
+  st.selfScores[q.id] = g.score;
+  saveProgress();
+}
+
 function normalizeGrade(r, q) {
   const maxScore = Number(q.score) || (q.type === 'fill' || q.type === 'choice' ? 3 : 10);
   let verdict = ['correct', 'partial', 'wrong', 'blank', 'unreadable'].includes(r?.verdict) ? r.verdict : 'wrong';
@@ -1184,6 +1222,7 @@ async function runPhotoGrade() {
       if (g.verdict !== 'blank' && g.verdict !== 'unreadable') {
         const ok = g.verdict === 'correct' || g.score >= g.maxScore * 0.6;
         recordAnswer(q, g.studentText || g.studentAnswer || '', ok, g.score);
+        syncExamGrade(q, g);
       }
       return { q, g };
     });
@@ -1520,6 +1559,7 @@ async function gradeCalcPhoto(q, dataUrl) {
     S.practice.aiGrade[q.id] = g;
     S.practice.answers[q.id] = g.studentText;
     recordAnswer(q, g.studentText, g.score >= g.maxScore * 0.6, g.score);
+    syncExamGrade(q, g);
     savePractice();
     renderRoute();
     setTimeout(() => { const el = document.querySelector('.grade-card'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 180);
@@ -1560,6 +1600,34 @@ function bindExam(exam) {
   if ($('#submit-exam-2')) $('#submit-exam-2').onclick = askSubmit;
 }
 
+async function gradeExamSubjective(exam, q, dataUrl) {
+  const st = S.progress.exams[exam.id];
+  if (!st) return;
+  const box = $(`#exam-grade-${q.id}`);
+  if (box) box.innerHTML = `<div class="feedback"><h4>${icon('sparkles', 15)} 正在逐步批改第 ${q.no} 题…</h4><div class="exp">识别手写步骤、对照标准解答，通常 10–30 秒。</div></div>`;
+  try {
+    const data = await callVision([dataUrl], promptForPhoto([q]), 3200);
+    const raw = Array.isArray(data.results) ? data.results[0] : data;
+    const g = normalizeGrade(raw || { verdict: 'unreadable' }, q);
+    if (g.verdict === 'blank' || g.verdict === 'unreadable') {
+      if (box) box.innerHTML = `<div class="feedback bad"><h4>${icon('camera', 15)} ${g.verdict === 'blank' ? '没有识别到作答' : '步骤无法辨认'}</h4><div class="exp">${esc(g.comment || '把题号写大、光线亮一点，再拍一张。')}</div></div>`;
+      return;
+    }
+    st.aiGrades ||= {};
+    st.selfScores ||= {};
+    st.aiGrades[q.id] = g;
+    st.selfScores[q.id] = g.score;
+    recordAnswer(q, g.studentText, g.score >= g.maxScore * 0.6, g.score);
+    syncExamGrade(q, g);
+    saveProgress();
+    renderRoute();
+    setTimeout(() => { const el = $(`#exam-grade-${q.id}`); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 180);
+    toast(`第 ${q.no} 题 AI 批改：${g.score}/${g.maxScore} 分`, 3200);
+  } catch (e) {
+    if (box) box.innerHTML = `<div class="feedback bad"><h4>${icon('x', 15)} 批改失败</h4><div class="exp">${esc(e.message || e)}</div><p class="small muted mt8">可以只拍这一题重试，或直接用手动分数按钮。</p></div>`;
+  }
+}
+
 function bindResult() {
   const exam = examById(parseHash().parts[1]);
   const st = S.progress.exams[exam?.id];
@@ -1569,6 +1637,22 @@ function bindResult() {
     st.selfScores[b.dataset.selfExam] = +b.dataset.score;
     saveProgress(); renderRoute();
   });
+  $$('[data-exam-photo]').forEach((b) => b.onclick = () => {
+    if (!S.settings.api?.key) {
+      modal({ title: '先配置视觉模型', body: '<p class="small">大题拍照批改需要先填一个支持图片的 OpenAI 兼容 API。也可以直接点分数按钮自评。</p>', ok: '去设置', cancel: '稍后', onOk: () => { location.hash = '#/settings'; } });
+      return;
+    }
+    $(`#exam-photo-${b.dataset.examPhoto}`).click();
+  });
+  for (const q of allExamQuestions(exam).filter((x) => x.type === 'calc' || x.type === 'proof')) {
+    const inp = $(`#exam-photo-${q.id}`);
+    if (inp) inp.onchange = async () => {
+      const f = inp.files?.[0]; if (!f) return;
+      const img = await compressImage(f);
+      inp.value = '';
+      await gradeExamSubjective(exam, q, img);
+    };
+  }
   const rt = $('#retake-exam');
   if (rt) rt.onclick = () => modal({
     title: '重做这套卷？', body: '<p class="small">当前成绩会被覆盖，重新开始计时。</p>', ok: '重做', onOk: () => {
